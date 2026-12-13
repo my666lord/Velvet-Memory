@@ -37,6 +37,7 @@ const rows = () =>
       return data;
     }),
   active = () => !!ctx().chatId;
+const VERSION = "0.3.1";
 const dialog = document.createElement("dialog");
 dialog.id = "vmPanel";
 document.body.append(dialog);
@@ -167,15 +168,18 @@ function render() {
     output = inject(d, rr);
   let body = "";
   if (tab === 0)
-    body = `<article>${d.mode && (d.pause || d.stopped) ? btn("resume", "Продолжить авторазбор", "hot") : d.auto && d.mode ? btn("stop", "Приостановить авторазбор") : btn("easy", "✧ Включить автопамять", "hot")}
-<small>${d.auto && d.mode ? (d.trust ? "Обычные записи добавляются сами. Спорные ждут проверки." : "Новые записи ждут подтверждения.") : "Для этого чата · дополнительные запросы к текущей модели"}</small></article><article><small>${d.mode ? "Память включена" : "Наблюдение · в игру ничего не передаётся"}</small>
- <h3>${q.length} в очереди · ${drafts} на проверке</h3>
- <p>${d.auto ? (d.pause ? "Авторазбор остановлен. " + esc(d.pause) : "Авторазбор включён") : "Авторазбор выключен. Без твоего нажатия запросов не будет."}</p>
- ${btn("run", "Разобрать " + batch(q).length + " сообщ.", "hot")}${btn("review", "Проверить записи")}
- <small>Один запрос к текущей модели. Она получит текст и до пяти подходящих записей и иногда конец предыдущей реплики. Скрытые сообщения пропускаются.</small></article>
+    body = `<article class="vmStatus">
+<div class="vmState"><span class="${d.mode?"vmOn":""}">${d.mode?"Память включена":"Наблюдение"}</span><small>${d.pause?"Ошибка":d.stopped?"На паузе":d.auto?"Авторазбор":"Вручную"}</small></div>
+<p>${d.pause?esc(d.pause):d.auto?(d.trust?"Обычные записи сохраняются сами. Спорные ждут проверки.":"Новые записи ждут твоего подтверждения."):(d.mode?"Принятые записи доступны в игре.":"Записи пока не передаются в игру.")}</p>
+${d.mode && (d.pause || d.stopped) ? btn("resume", "Продолжить авторазбор", "hot") : d.auto && d.mode ? btn("stop", "Приостановить авторазбор") : btn("easy", "✧ Включить автопамять", "hot")}
+${!d.auto||d.pause?"<small>Только для этого чата. Разборы расходуют токены API.</small>":""}</article>
+<article class="vmQueue"><div class="vmCounts"><div><strong>${q.length}</strong>в очереди</div><div><strong>${drafts}</strong>на проверке</div></div>
+${batch(q).length?btn("run","Разобрать "+batch(q).length+" сообщ."):""}
+${drafts?btn("review","Проверить записи","hot"):""}
+${q.length?'<small>Один запрос на разбор. Скрытые сообщения пропускаются.</small>':""}</article>
  <article><h3>Запомнить и скрыть</h3>${d.hiddenBatch ? btn("restore", "Вернуть последние скрытые") : ""}
- <p>Номера в чате от 0 до ${rr.length - 1}. Сначала выбери диапазон. Скрытие только после отдельного подтверждения.</p>
- ${btn("suggest", "Выбрать старые сообщения")}<input id="range" placeholder="Например, 0-7" value="${esc(range)}">${btn("preview", "Показать")}
+ <p>Выбери сообщения автоматически или введи номера (0–${rr.length - 1}). Перед скрытием я спрошу тебя.</p>
+ ${btn("suggest", "Выбрать старые сообщения")}<div class="vmRange"><input id="range" aria-label="Номера сообщений" placeholder="Например, 0-7" value="${esc(range)}">${btn("preview", "Показать")}</div>
  <div id="preview"></div></article>
  <small>Для игры достаточно включить автопамять. Любую запись можно исправить на вкладке «Память». Штатный Summary лучше приостановить.</small>`;
   if (tab === 1)
@@ -192,7 +196,8 @@ function render() {
  ${btn("settings", "Сохранить и снять паузу", "hot")}</article>
  <article><h3>Копия записей</h3>${btn("export", "Скачать JSON")}<label>Добавить из JSON как черновики<input type="file" id="file" accept=".json"></label>${btn("import", "Загрузить")}</article>
  <small>Звезда повышает приоритет. Архив и изменённые источники исключены. Скрытие глазиком оставляет уже сохранённые факты. Для исключения из канона удали запись. Повторный разбор доступен через диапазон.</small>`;
-  dialog.innerHTML = `<header><strong>✧ Velvet Memory</strong>${btn("close", "Закрыть")}</header><nav>${["Обзор", "Память", "Журнал", "Настройки"].map((x, i) => btn("tab" + i, x, i === tab ? "hot" : "")).join("")}</nav><section id="msg">${esc(busy ? "Идёт обработка…" : notice)}</section><main>${body}</main>`;
+  dialog.innerHTML = `<header><div class="vmTitle"><strong>✧ Velvet Memory</strong><span class="vmVersion">v${VERSION}</span></div><button type="button" aria-label="Закрыть" data-act="close">×</button></header><nav aria-label="Разделы памяти">${["Обзор", "Память", "Журнал", "Настройки"].map((x, i) => btn("tab" + i, x, i === tab ? "hot" : "")).join("")}</nav><section id="msg">${esc(busy ? "Идёт обработка…" : notice)}</section><main>${body}</main>`;
+  dialog.querySelectorAll("nav button").forEach((el,i)=>el.setAttribute("aria-pressed",String(i===tab)));
   if (tab === 1) {
     cards();
     $("search").oninput = (e) => {

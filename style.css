@@ -19,7 +19,7 @@
   padding: 0 15px 20px;
   font: 15px/1.45 system-ui;
   text-align: left;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; scrollbar-width: thin; scrollbar-color: #785884 transparent;
   color-scheme: dark;
   overscroll-behavior: contain;
 }
@@ -42,7 +42,7 @@
   font-size: 18px;
   color: #edc8ff;
 }
-#vmPanel :is(input:not([type="checkbox"]), select, textarea, button) {
+#vmPanel :where(input:not([type="checkbox"]), select, textarea, button) {
   border: 1px solid #654d76;
   background: #31243e;
   color: #f9edff;
@@ -109,3 +109,39 @@
 #vmPanel section:not(:empty) {
   padding: 10px 0;
 }
+#vmPanel {
+  padding-inline: clamp(10px,3.2vw,16px);
+  text-shadow:none;
+  background: #1c1525;
+  box-shadow:0 12px 50px #10071e88;
+  -webkit-text-size-adjust:100%;
+}
+#vmPanel .vmTitle {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;line-height:1.25}
+#vmPanel .vmVersion {font-size:12px;letter-spacing:.03em;color:#e3c2f0;background:#392846;border-radius:20px;padding:3px 8px;white-space:nowrap}
+#vmPanel header button {font:26px/1 system-ui;flex:0 0 42px;border:0;border-radius:50%;margin:0;padding:0;color:#e6cdef}
+#vmPanel nav {gap:5px;flex-wrap:wrap}
+#vmPanel nav button {flex:1 0 auto;min-width:max-content;white-space:nowrap;word-break:normal;overflow-wrap:normal;padding:5px 8px;font-size:14px;letter-spacing:normal}
+@media (max-width:430px) {#vmPanel nav button{flex-basis:45%}}
+#vmPanel button.hot {background:linear-gradient(115deg,#dbbaff,#f6bcdf);color:#281636;border-color:transparent;text-shadow:none}
+#vmPanel button:active{filter:brightness(.85)}
+#vmPanel button:focus-visible {outline:2px solid #ffc7ed;outline-offset:1px}
+#vmPanel main button {margin:4px 0;max-width:100%;min-height:44px;white-space:normal;word-break:normal}
+#vmPanel article {border:1px solid #493456;background:#2a2035;overflow-wrap:anywhere}
+#vmPanel article>button,#vmPanel main>button {width:100%}
+#vmPanel .vmStatus {background:linear-gradient(120deg,#372444,#2b2037)}
+#vmPanel .vmState,#vmPanel .vmCounts {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#vmPanel .vmState span {color:#f3d9fc;font-size:16px;font-weight:650}
+#vmPanel .vmState span::before {content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#c59ed7;margin-right:7px;vertical-align:2px}
+#vmPanel .vmState .vmOn::before {background:#8ee4c3}
+#vmPanel .vmState small {margin:0}
+#vmPanel article>small:last-child {margin:6px 0 0}
+#vmPanel .vmCounts {margin-bottom:8px;text-align:center;color:#e3cce9;font-size:14px}
+#vmPanel .vmCounts div {flex:1}
+#vmPanel .vmCounts div+div {border-left:1px solid #644876}
+#vmPanel .vmCounts strong {display:block;font-size:23px;line-height:1.25;color:#f6cbf1}
+#vmPanel .vmRange {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+#vmPanel .vmRange input {min-width:0;margin-inline:0}
+#vmPanel main :is(select,textarea,input:not([type=checkbox])) {max-width:100%;margin-inline:0}
+#vmPanel main :is(p,small,label) {word-break:normal;overflow-wrap:anywhere}
+#vmPanel #list article>div {display:flex;flex-wrap:wrap;gap:4px}
+#vmPanel #list button {flex:1 0 auto}
