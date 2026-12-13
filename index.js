@@ -1,5 +1,7 @@
 import {
   fresh,
+  request,
+  hash,
   review,
   cats,
   row,
@@ -17,7 +19,23 @@ const ctx = () => SillyTavern.getContext(),
   get = () => (ctx().chatMetadata[K] ??= fresh());
 const chat = () =>
   JSON.stringify([ctx().groupId, ctx().characterId, ctx().chatId]);
-const rows = () => ctx().chat.map(row),
+const cache = new WeakMap();
+const rows = () =>
+    ctx().chat.map((m, i) => {
+      const v = cache.get(m);
+      if (
+        v &&
+        v.mes === m.mes &&
+        v.name === m.name &&
+        v.user === m.is_user &&
+        v.data.i === i &&
+        v.data.hidden === !!m.is_system
+      )
+        return v.data;
+      const data = row(m, i);
+      cache.set(m, { mes: m.mes, name: m.name, user: m.is_user, data });
+      return data;
+    }),
   active = () => !!ctx().chatId;
 const dialog = document.createElement("dialog");
 dialog.id = "vmPanel";
@@ -87,8 +105,16 @@ async function save(msg) {
   log(d, msg);
   notice = msg;
   refresh();
-  dialog.querySelectorAll("button,input,textarea,select").forEach(el=>el.disabled=true);
-  try {await ctx().saveMetadata()} finally {dialog.querySelectorAll("button,input,textarea,select").forEach(el=>el.disabled=false)}
+  dialog
+    .querySelectorAll("button,input,textarea,select")
+    .forEach((el) => (el.disabled = true));
+  try {
+    await ctx().saveMetadata();
+  } finally {
+    dialog
+      .querySelectorAll("button,input,textarea,select")
+      .forEach((el) => (el.disabled = false));
+  }
 }
 function ids(q) {
   return q.map((x) => [x.i, x.h]);
@@ -99,6 +125,9 @@ function parseRange(rr) {
     throw Error("Укажи номера сообщений, например 2-9");
   return rr.slice(+m[1], +(m[2] ?? m[1]) + 1);
 }
+const identity = (x) =>
+  hash(JSON.stringify([x.text, x.people, x.date, x.src, x.cat]));
+const duplicateId = (x) => key(x.people) + "|" + key(x.text);
 function cards() {
   const d = get(),
     rr = rows();
@@ -121,8 +150,8 @@ function cards() {
       .map(
         ({ x, i }) =>
           `<article><small>${x.pin ? "★ " : ""}${esc([x.cat, x.date, x.people].filter(Boolean).join(" · "))}</small>
- <p>${esc(x.text)}</p>${!valid(x, rr) ? "<b>Источник изменён · исключено</b>" : !x.ok ? "<b>" + esc(x.warning || "Черновик") + "</b>" : ""}
- <div>${btn("edit" + i, "Открыть")}${!x.ok && valid(x, rr) ? btn("yes" + i, "Принять", "hot") : ""}${btn("merge" + i, "Объединить")}${btn("drop" + i, "Удалить")}</div></article>`,
+ <p>${esc(x.text)}</p>${x.prior && !x.ok ? `<small>Раньше · ${esc(x.prior.text)}</small>${btn("replace" + i, "Принять и убрать старое в архив")}` : ""}${!valid(x, rr) ? "<b>Источник изменён · исключено</b>" : !x.ok ? "<b>" + esc(x.warning || "Черновик") + "</b>" : ""}
+ <div>${btn("edit" + i, "Открыть")}${!x.ok && !x.prior && valid(x, rr) ? btn("yes" + i, "Принять", "hot") : ""}${btn("merge" + i, "Объединить")}${btn("drop" + i, "Удалить")}</div></article>`,
       )
       .join("") || "<p>Здесь пока нет записей.</p>";
 }
@@ -133,18 +162,18 @@ function render() {
   }
   const d = get(),
     rr = rows(),
-    q = pending(d, rr),
+    q = pending(d, rr.slice(d.start || 0)),
     drafts = d.items.filter((x) => !x.ok).length,
     output = inject(d, rr);
   let body = "";
   if (tab === 0)
-    body = `<article>${d.auto && d.mode ? btn("stop", "Приостановить авторазбор") : btn("easy", "✧ Включить автопамять", "hot")}
+    body = `<article>${d.mode && (d.pause || d.stopped) ? btn("resume", "Продолжить авторазбор", "hot") : d.auto && d.mode ? btn("stop", "Приостановить авторазбор") : btn("easy", "✧ Включить автопамять", "hot")}
 <small>${d.auto && d.mode ? (d.trust ? "Обычные записи добавляются сами. Спорные ждут проверки." : "Новые записи ждут подтверждения.") : "Для этого чата · дополнительные запросы к текущей модели"}</small></article><article><small>${d.mode ? "Память включена" : "Наблюдение · в игру ничего не передаётся"}</small>
- <h3>${q.length} без разбора · ${drafts} на проверке</h3>
+ <h3>${q.length} в очереди · ${drafts} на проверке</h3>
  <p>${d.auto ? (d.pause ? "Авторазбор остановлен. " + esc(d.pause) : "Авторазбор включён") : "Авторазбор выключен. Без твоего нажатия запросов не будет."}</p>
  ${btn("run", "Разобрать " + batch(q).length + " сообщ.", "hot")}${btn("review", "Проверить записи")}
- <small>Один запрос к текущей модели. Она получит текст и до 12 недавних записей. Скрытые сообщения пропускаются.</small></article>
- <article><h3>Запомнить и скрыть</h3>
+ <small>Один запрос к текущей модели. Она получит текст и до пяти подходящих записей и иногда конец предыдущей реплики. Скрытые сообщения пропускаются.</small></article>
+ <article><h3>Запомнить и скрыть</h3>${d.hiddenBatch ? btn("restore", "Вернуть последние скрытые") : ""}
  <p>Номера в чате от 0 до ${rr.length - 1}. Сначала выбери диапазон. Скрытие только после отдельного подтверждения.</p>
  ${btn("suggest", "Выбрать старые сообщения")}<input id="range" placeholder="Например, 0-7" value="${esc(range)}">${btn("preview", "Показать")}
  <div id="preview"></div></article>
@@ -152,12 +181,12 @@ function render() {
   if (tab === 1)
     body = `<input id="search" value="${esc(search)}" placeholder="Имя, дата или слова"><select id="filter">${options(["Все", "Проверка", "Закреплено", "Изменились источники", ...cats], filter)}</select>${btn("new", "＋ Запись")}${btn("accept", "Принять черновики")}<div id="list"></div>`;
   if (tab === 2)
-    body = `<article><h3>Что получает модель · ${output.length} знаков</h3><p>${esc(output) || "Ничего"}</p></article><h3>История действий</h3>${btn("undo", "Отменить правку записей")}<p>${esc(d.log.join("\n\n"))}</p>`;
+    body = `<article><h3>Что получает модель · ${output.length} знаков</h3><p>${esc(output) || "Ничего"}</p></article><article><h3>Расход на разборы</h3><p>${d.stats?.calls || 0} ответов · ${d.stats?.reported || 0} с данными о токенах</p><p>${d.stats?.input || 0} входящих · ${d.stats?.output || 0} исходящих</p><small>С версии 0.3. Только по отчётам API. Без обычных ответов игры. Если провайдер не прислал расход, ноль не означает бесплатный запрос.</small></article><h3>История действий</h3>${btn("undo", "Отменить правку записей")}<p>${esc(d.log.join("\n\n"))}</p>`;
   if (tab === 3)
     body = `<article><h3>Только для этого чата</h3>
  <label><input id="use" type="checkbox" ${d.mode ? "checked" : ""}> Передавать принятые записи модели</label>
  <label><input id="auto" type="checkbox" ${d.auto ? "checked" : ""}> Авторазбор через Main API</label>
- <small>Расходует API. После ответа проверяет смену дня, места и отношений. Обычно от 6–8 сообщений, страховка на 18 или 11 500 знаках. При выключенном автопринятии все записи ждут проверки. При ошибке остановится.</small>
+ <small>Расходует API. После ответа проверяет смену дня, места и отношений. От 4 сообщений для важных перемен, страховка на 24 или 11 500 знаках. При выключенном автопринятии все записи ждут проверки. При ошибке остановится.</small>
  <label><input id="trust" type="checkbox" ${d.trust ? "checked" : ""}> Принимать обычные записи автоматически</label>
 <label><input type="checkbox" id="history" ${d.start ? "" : "checked"}> Разобрать и старую историю при авторазборе</label><label>Бюджет записей в знаках<input id="budget" type="number" min="500" max="8000" value="${d.budget}"></label>
  ${btn("settings", "Сохранить и снять паузу", "hot")}</article>
@@ -215,48 +244,72 @@ async function run(q, reason) {
   if (dialog.open && !editing) render();
   try {
     const before = rows();
-    const prompt = JSON.stringify({
-      known: d.items
-        .filter((x) => x.ok && valid(x, before) && x.cat !== "Архив")
-        .slice(-12)
-        .map((x) => x.text),
-      messages: part.map((r) => [r.i, r.name, r.t]),
-    });
-    const raw = await ctx().generateRaw({
-      prompt,
+    const payload = request(d, before, part);
+    const params = {
+      prompt: JSON.stringify(payload),
       systemPrompt: instruction,
       responseLength: 1800,
       trimNames: false,
-    });
+    };
+    const c = ctx();
+    let raw, usage;
+    if (
+      c.mainApi === "openai" &&
+      c.generateRawData &&
+      c.extractMessageFromData
+    ) {
+      const result = await c.generateRawData(params);
+      usage = result?.usage;
+      raw = c.extractMessageFromData(result, c.mainApi);
+    } else raw = await c.generateRaw(params);
     const rr = rows();
+    if (chat() !== id || get() !== d) return;
+    const stats = (d.stats ??= { calls: 0, reported: 0, input: 0, output: 0 });
+    stats.calls++;
+    const input = usage?.prompt_tokens ?? usage?.input_tokens,
+      output = usage?.completion_tokens ?? usage?.output_tokens;
+    const metered = Number.isFinite(input) && Number.isFinite(output);
+    if (metered) {
+      stats.input += input;
+      stats.output += output;
+      stats.reported++;
+    }
     if (
       playing ||
-      chat() !== id ||
-      get() !== d ||
       !valid({ src: ids(part) }, rr) ||
       part.some((r) => rr[r.i].hidden)
-    )
-      throw Error("Чат изменился, результат отброшен");
+    ) {
+      log(d, "Изменилась сцена. Разбор отброшен.");
+      return;
+    }
+    if (typeof raw !== "string") throw Error("Модель не вернула текст");
     const notes = decode(
         raw.replace(/^\s*<think>[\s\S]*?<\/think>/i, ""),
         part,
       ),
       seen = new Set(
-        d.items.filter((r) => valid(r, rr)).map((x) => key(x.text)),
+        d.items.filter((r) => valid(r, rr)).map((x) => duplicateId(x)),
       );
     let count = 0;
     for (const x of notes) {
-      if (seen.has(key(x.text))) continue;
+      if (seen.has(duplicateId(x))) continue;
       x.date ||=
         rr
           .slice(0, x.src[0][0] + 1)
           .reverse()
           .find((r) => r.date && !r.hidden)?.date || "";
-      const warning = review(x, d.items.slice(-80));
+      const old = payload.known.find(([n]) => n === x.related);
+      if (old) {
+        x.prior = { id: identity(d.items[old[0]]), text: old[2] };
+      }
+      const warning =
+        x.related !== null
+          ? "Проверь изменение прежнего факта"
+          : review(x, d.items.slice(-80));
       const item = { ...x, warning, ok: !!d.trust && !warning };
       d.items.push(item);
       if (d.prev) d.prev.push(structuredClone(item));
-      seen.add(key(x.text));
+      seen.add(duplicateId(x));
       count++;
     }
     for (const r of part) d.done[r.i] = r.h;
@@ -267,7 +320,8 @@ async function run(q, reason) {
         "–" +
         part.at(-1).i +
         " · новых записей " +
-        count,
+        count +
+        (metered ? " · токены " + input + " → " + output : ""),
     );
   } catch (e) {
     if (chat() === id && get() === d) {
@@ -313,6 +367,52 @@ async function action(a) {
   if (a === "new" || a.startsWith("edit")) return edit(a === "new" ? -1 : i);
   if (a === "export") return download(d);
   if (playing) throw Error("Дождись ответа в игре");
+  if (a === "restore") {
+    const src = d.hiddenBatch;
+    if (
+      !src?.length ||
+      !valid({ src }, rr) ||
+      !src.every(([j]) => rr[j].hidden)
+    )
+      throw Error("Сообщения изменились. Проверь их вручную.");
+    const first = src[0][0],
+      last = src.at(-1)[0];
+    if (
+      !src.every(([j], k) => Number.isInteger(j) && j === first + k) ||
+      !confirm("Вернуть в контекст #" + first + "–" + last + "?")
+    )
+      return;
+    await ctx().executeSlashCommandsWithOptions(
+      "/unhide " + first + "-" + last,
+    );
+    if (get() !== d || src.some(([j]) => ctx().chat[j]?.is_system))
+      throw Error("Проверь видимость сообщений");
+    delete d.hiddenBatch;
+    await save("Сообщения возвращены");
+    render();
+    return;
+  }
+  if (a.startsWith("replace")) {
+    const x = d.items[i],
+      old = d.items.find((y) => identity(y) === x.prior?.id);
+    if (!old || !valid(old, rr) || !valid(x, rr))
+      throw Error("Старая запись или источник изменены. Проверь вручную.");
+    if (!confirm("Убрать прежний факт в архив и принять новый?")) return;
+    snapshot(d);
+    old.cat = "Архив";
+    x.ok = true;
+    await save("Прежний факт в архиве");
+    render();
+    return;
+  }
+  if (a === "resume") {
+    d.auto = true;
+    d.stopped = false;
+    d.pause = "";
+    await save("Авторазбор продолжится после ответа");
+    render();
+    return;
+  }
   if (a === "easy") {
     if (
       !confirm(
@@ -322,6 +422,7 @@ async function action(a) {
       return;
     d.start = Math.max(0, rr.length - 12);
     d.auto = d.trust = true;
+    d.stopped = false;
     d.mode = 1;
     d.pause = "";
     await save(
@@ -332,6 +433,7 @@ async function action(a) {
   }
   if (a === "stop") {
     d.auto = false;
+    d.stopped = true;
     await save("Разбор на паузе. Принятые записи остаются в игре.");
     render();
     return;
@@ -354,7 +456,7 @@ async function action(a) {
     $("range").value = range;
     return action("preview");
   }
-  if (a === "run") return run(pending(d, rr), "Вручную");
+  if (a === "run") return run(pending(d, rr.slice(d.start || 0)), "Вручную");
   if (["preview", "part", "hide", "again"].includes(a)) {
     const r = parseRange(rr),
       q = pending(d, r),
@@ -363,7 +465,15 @@ async function action(a) {
     if (a === "preview") {
       previewHash = fingerprint;
       $("preview").innerHTML =
-        `<p>Видимых без разбора: ${q.length}</p>${btn("part", "Разобрать новые")}${btn("again", "Разобрать заново")}${btn("hide", "Скрыть после проверки", "hot")}` +
+        `<p>Видимых без разбора: ${q.length}</p>${d.items
+          .filter((x) => x.src.some(([j]) => j >= r[0].i && j <= last))
+          .map(
+            (x) =>
+              `<small>${!valid(x, rr) ? "Изменён источник" : !x.ok ? "Проверить" : esc(x.cat)} · ${esc(x.text)}</small>`,
+          )
+          .join(
+            "",
+          )}${btn("part", "Разобрать новые")}${btn("again", "Разобрать заново")}${btn("hide", "Скрыть после проверки", "hot")}` +
         r
           .map(
             (x) =>
@@ -422,6 +532,7 @@ async function action(a) {
     await ctx().executeSlashCommandsWithOptions("/hide " + r[0].i + "-" + last);
     if (get() !== d || r.some((x) => !ctx().chat[x.i]?.is_system))
       throw Error("Проверь скрытие в чате");
+    d.hiddenBatch = ids(r);
     await save(
       "Скрыты #" +
         r[0].i +
@@ -435,6 +546,7 @@ async function action(a) {
   } else if (a === "settings") {
     d.mode = +$("use").checked;
     d.auto = $("auto").checked;
+    d.stopped = false;
     d.trust = $("trust").checked;
     d.start = $("history").checked ? 0 : d.start || Math.max(0, rr.length - 12);
     d.budget = Math.max(500, Math.min(8000, Number($("budget").value) || 2400));
@@ -476,7 +588,7 @@ async function action(a) {
       o.items.length > 5000
     )
       throw Error("Неподходящий файл или чат");
-    const seen = new Set(d.items.map((x) => key(x.text))),
+    const seen = new Set(d.items.map((x) => duplicateId(x))),
       add = [];
     for (const x of o.items) {
       if (
@@ -486,7 +598,7 @@ async function action(a) {
         )
       )
         throw Error("Неверные поля");
-      if (!seen.has(key(x.text))) {
+      if (!seen.has(duplicateId(x))) {
         add.push({
           text: x.text,
           cat: x.cat,
@@ -496,7 +608,7 @@ async function action(a) {
           ok: false,
           src: [],
         });
-        seen.add(key(x.text));
+        seen.add(duplicateId(x));
       }
     }
     snapshot(d);
@@ -511,7 +623,7 @@ async function action(a) {
       .reverse();
     if (!list.length) throw Error("Нет других активных записей");
     dialog.querySelector("main").innerHTML =
-      `<p>${esc(x.text)}</p><select id="target">${list.map(({ r, j }) => `<option value="${j}">${esc(r.text.slice(0, 90))}</option>`).join("")}</select><textarea id="combined" rows="7" maxlength="800"></textarea>${btn("combine" + i, "Объединить в черновик", "hot")}${btn("back", "Назад")}`;
+      `<p>${esc(x.text)}</p>${x.prior && !x.ok ? `<small>Раньше · ${esc(x.prior.text)}</small>${btn("replace" + i, "Принять и убрать старое в архив")}` : ""}<select id="target">${list.map(({ r, j }) => `<option value="${j}">${esc(r.text.slice(0, 90))}</option>`).join("")}</select><textarea id="combined" rows="7" maxlength="800"></textarea>${btn("combine" + i, "Объединить в черновик", "hot")}${btn("back", "Назад")}`;
     const fill = () => {
       $("combined").value = x.text + " " + d.items[+$("target").value].text;
     };
@@ -555,21 +667,23 @@ async function action(a) {
   } else if (a === "accept") {
     if (
       !confirm(
-        "Принять все черновики чата с актуальными источниками, включая скрытые фильтром?",
+        "Принять обычные черновики всего чата? Спорные останутся на проверке.",
       )
     )
       return;
     snapshot(d);
     d.items.forEach((x) => {
-      if (valid(x, rr)) x.ok = true;
+      if (!x.warning && !x.prior && valid(x, rr)) x.ok = true;
     });
-    await save("Черновики приняты");
+    await save("Обычные черновики приняты");
   } else if (a.startsWith("yes") || a.startsWith("drop")) {
     if (a.startsWith("drop") && !confirm("Удалить эту запись из памяти?"))
       return;
     snapshot(d);
-    if (a.startsWith("yes")) d.items[i].ok = true;
-    else d.items.splice(i, 1);
+    if (a.startsWith("yes")) {
+      if (!valid(d.items[i], rr)) throw Error("Источник изменён");
+      d.items[i].ok = true;
+    } else d.items.splice(i, 1);
     await save("Память изменена");
   }
   render();
@@ -596,7 +710,8 @@ function init() {
     refresh();
   });
   on("GENERATION_STARTED", (_t, _o, dry) => {
-    if (dry) return; playing = true;
+    if (dry) return;
+    playing = true;
     clearTimeout(timer);
     refresh();
   });
@@ -620,8 +735,8 @@ function init() {
     const id = chat();
     timer = setTimeout(() => {
       if (!active() || chat() !== id || busy || playing || dialog.open) return;
-      const d = get();
-      if (!d.auto || d.pause) return;
+      const d = ctx().chatMetadata[K];
+      if (!d?.auto || d.pause) return;
       const rr = rows();
       if (!d.auto || d.pause || rr.at(-1)?.hidden || ctx().chat.at(-1)?.is_user)
         return;
