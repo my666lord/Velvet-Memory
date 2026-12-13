@@ -67,3 +67,41 @@ assert(!data.messages[1][2].includes("Салун"));
 assert.equal(data.known.length, 0);
 assert(!inject({ ...d, mode: 0 }, scene));
 console.log("Velvet Memory regression checks passed");
+import { directory, allowance } from "./core.js";
+assert.equal(
+  directory([{ people: "Шейн, Эмили, шейн" }, { people: "Эмили" }]).find(
+    (p) => p.label === "Эмили",
+  ).count,
+  2,
+);
+assert(allowance({ limit: 2, meter: { date: "a", count: 2 } }, "a").blocked);
+assert(!allowance({ limit: 2, meter: { date: "a", count: 2 } }, "b").blocked);
+const scoped = { ...x, localPin: true, pin: true, people: "Шейн, Эмили" };
+d.items = [scoped];
+assert(inject(d, scene).includes(scoped.text));
+const alone = [
+  ...scene,
+  row(
+    {
+      mes: "**Пн, 12 мая, весна • 18:20 • Ясно • Дом • Шарлотта**\nШарлотта вспомнила Шейна.",
+    },
+    24,
+  ),
+];
+assert(!inject(d, alone).includes(scoped.text));
+assert(!request(d, alone, alone.slice(-2)).known.length);
+d.items = Array.from({ length: 6 }, (_, i) => ({
+  ...x,
+  people: "Шейн",
+  text: "Запись " + i,
+}));
+assert.equal(
+  inject({ ...d, economy: true }, scene).split("Запись").length - 1,
+  2,
+);
+assert.equal(inject(d, scene).split("Запись").length - 1, 3);
+assert.equal(
+  request({ ...d, economy: true }, scene, scene.slice(-4)).known.length,
+  3,
+);
+console.log("Character filters, scoped priority, limits and economy passed");

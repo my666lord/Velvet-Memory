@@ -1,5 +1,9 @@
 import {
   fresh,
+  names,
+  personKey,
+  directory,
+  allowance,
   request,
   hash,
   review,
@@ -13,7 +17,7 @@ import {
   key,
   inject,
   instruction,
-} from "./core.js";
+} from "./core.js?v=0.4.0";
 const ctx = () => SillyTavern.getContext(),
   K = "velvetMemory1",
   get = () => (ctx().chatMetadata[K] ??= fresh());
@@ -37,7 +41,7 @@ const rows = () =>
       return data;
     }),
   active = () => !!ctx().chatId;
-const VERSION = "0.3.1";
+const VERSION = "0.4.0";
 const dialog = document.createElement("dialog");
 dialog.id = "vmPanel";
 document.body.append(dialog);
@@ -50,6 +54,7 @@ let tab = 0,
   stamp = "",
   timer,
   notice = "",
+  person = "",
   search = "",
   filter = "",
   selected = null,
@@ -80,7 +85,7 @@ function mount() {
 function reset() {
   stamp = chat();
   selected = null;
-  range = search = filter = notice = "";
+  person = range = search = filter = notice = "";
   editing = false;
   tab = 0;
 }
@@ -128,16 +133,29 @@ function parseRange(rr) {
 }
 const identity = (x) =>
   hash(JSON.stringify([x.text, x.people, x.date, x.src, x.cat]));
-const duplicateId = (x) => key(x.people) + "|" + key(x.text);
+const duplicateId = (x) =>
+  JSON.stringify([...new Set(names(x.people).map(personKey))].sort()) +
+  "|" +
+  key(x.text);
+const today = () => new Date().toLocaleDateString("sv-SE");
+const belongs = (x) =>
+  !person || names(x.people).some((n) => personKey(n) === person);
+function peoplePanel(d) {
+  const people = directory(d.items);
+  if (!people.some((p) => p.id === person)) person = "";
+  return `<label class="vmPeople">Персонажи<select id="person"><option value="">Все записи</option>${people.map((p) => `<option value="${esc(p.id)}" ${p.id === person ? "selected" : ""}>${esc(p.label)} · ${p.count}</option>`).join("")}</select></label>`;
+}
 function cards() {
   const d = get(),
     rr = rows();
+  const order = ["Личное", "Кто знает", "Открыто", "Хроника", "Мир", "Архив"];
   $("list").innerHTML =
     d.items
       .map((x, i) => ({ x, i }))
       .reverse()
       .filter(
         ({ x }) =>
+          belongs(x) &&
           (!filter ||
             filter === x.cat ||
             (filter === "Проверка" && !x.ok) ||
@@ -148,9 +166,12 @@ function cards() {
             .toLowerCase()
             .includes(search.toLowerCase()),
       )
+      .sort((a, b) =>
+        person ? order.indexOf(a.x.cat) - order.indexOf(b.x.cat) : 0,
+      )
       .map(
-        ({ x, i }) =>
-          `<article><small>${x.pin ? "★ " : ""}${esc([x.cat, x.date, x.people].filter(Boolean).join(" · "))}</small>
+        ({ x, i }, j, list) =>
+          `${person && list[j - 1]?.x.cat !== x.cat ? `<h3 class="vmGroup">${esc(x.cat)}</h3>` : ""}<article><small>${x.localPin ? "★ В сцене · " : x.pin ? "★ " : ""}${esc([x.cat, x.date, x.people].filter(Boolean).join(" · "))}</small>
  <p>${esc(x.text)}</p>${x.prior && !x.ok ? `<small>Раньше · ${esc(x.prior.text)}</small>${btn("replace" + i, "Принять и убрать старое в архив")}` : ""}${!valid(x, rr) ? "<b>Источник изменён · исключено</b>" : !x.ok ? "<b>" + esc(x.warning || "Черновик") + "</b>" : ""}
  <div>${btn("edit" + i, "Открыть")}${!x.ok && !x.prior && valid(x, rr) ? btn("yes" + i, "Принять", "hot") : ""}${btn("merge" + i, "Объединить")}${btn("drop" + i, "Удалить")}</div></article>`,
       )
@@ -169,21 +190,21 @@ function render() {
   let body = "";
   if (tab === 0)
     body = `<article class="vmStatus">
-<div class="vmState"><span class="${d.mode?"vmOn":""}">${d.mode?"Память включена":"Наблюдение"}</span><small>${d.pause?"Ошибка":d.stopped?"На паузе":d.auto?"Авторазбор":"Вручную"}</small></div>
-<p>${d.pause?esc(d.pause):d.auto?(d.trust?"Обычные записи сохраняются сами. Спорные ждут проверки.":"Новые записи ждут твоего подтверждения."):(d.mode?"Принятые записи доступны в игре.":"Записи пока не передаются в игру.")}</p>
+<div class="vmState"><span class="${d.mode ? "vmOn" : ""}">${d.mode ? "Память включена" : "Наблюдение"}</span><small>${d.pause ? "Ошибка" : d.stopped ? "На паузе" : d.auto ? "Авторазбор" : "Вручную"}</small></div>
+<p>${d.pause ? esc(d.pause) : d.auto ? (d.trust ? "Обычные записи сохраняются сами. Спорные ждут проверки." : "Новые записи ждут твоего подтверждения.") : d.mode ? "Принятые записи доступны в игре." : "Записи пока не передаются в игру."}</p>
 ${d.mode && (d.pause || d.stopped) ? btn("resume", "Продолжить авторазбор", "hot") : d.auto && d.mode ? btn("stop", "Приостановить авторазбор") : btn("easy", "✧ Включить автопамять", "hot")}
-${!d.auto||d.pause?"<small>Только для этого чата. Разборы расходуют токены API.</small>":""}</article>
-<article class="vmQueue"><div class="vmCounts"><div><strong>${q.length}</strong>в очереди</div><div><strong>${drafts}</strong>на проверке</div></div>
-${batch(q).length?btn("run","Разобрать "+batch(q).length+" сообщ."):""}
-${drafts?btn("review","Проверить записи","hot"):""}
-${q.length?'<small>Один запрос на разбор. Скрытые сообщения пропускаются.</small>':""}</article>
+${!d.auto || d.pause ? "<small>Только для этого чата. Разборы расходуют токены API.</small>" : ""}</article>
+<article class="vmQueue"><small>${d.economy ? "Экономный режим · " : ""}Авторазборов сегодня в чате: ${allowance(d, today()).used}${d.limit ? " из " + d.limit : ""}${allowance(d, today()).blocked ? " · до завтра только вручную" : ""}</small><div class="vmCounts"><div><strong>${q.length}</strong>в очереди</div><div><strong>${drafts}</strong>на проверке</div></div>
+${batch(q).length ? btn("run", "Разобрать " + batch(q).length + " сообщ.") : ""}
+${drafts ? btn("review", "Проверить записи", "hot") : ""}
+${q.length ? "<small>Один запрос на разбор. Скрытые сообщения пропускаются.</small>" : ""}</article>
  <article><h3>Запомнить и скрыть</h3>${d.hiddenBatch ? btn("restore", "Вернуть последние скрытые") : ""}
  <p>Выбери сообщения автоматически или введи номера (0–${rr.length - 1}). Перед скрытием я спрошу тебя.</p>
  ${btn("suggest", "Выбрать старые сообщения")}<div class="vmRange"><input id="range" aria-label="Номера сообщений" placeholder="Например, 0-7" value="${esc(range)}">${btn("preview", "Показать")}</div>
  <div id="preview"></div></article>
  <small>Для игры достаточно включить автопамять. Любую запись можно исправить на вкладке «Память». Штатный Summary лучше приостановить.</small>`;
   if (tab === 1)
-    body = `<input id="search" value="${esc(search)}" placeholder="Имя, дата или слова"><select id="filter">${options(["Все", "Проверка", "Закреплено", "Изменились источники", ...cats], filter)}</select>${btn("new", "＋ Запись")}${btn("accept", "Принять черновики")}<div id="list"></div>`;
+    body = `${peoplePanel(d)}<input id="search" value="${esc(search)}" placeholder="Имя, дата или слова"><select id="filter">${options(["Все", "Проверка", "Закреплено", "Изменились источники", ...cats], filter)}</select>${btn("new", "＋ Запись")}${btn("accept", "Принять черновики")}<div id="list"></div>`;
   if (tab === 2)
     body = `<article><h3>Что получает модель · ${output.length} знаков</h3><p>${esc(output) || "Ничего"}</p></article><article><h3>Расход на разборы</h3><p>${d.stats?.calls || 0} ответов · ${d.stats?.reported || 0} с данными о токенах</p><p>${d.stats?.input || 0} входящих · ${d.stats?.output || 0} исходящих</p><small>С версии 0.3. Только по отчётам API. Без обычных ответов игры. Если провайдер не прислал расход, ноль не означает бесплатный запрос.</small></article><h3>История действий</h3>${btn("undo", "Отменить правку записей")}<p>${esc(d.log.join("\n\n"))}</p>`;
   if (tab === 3)
@@ -191,15 +212,25 @@ ${q.length?'<small>Один запрос на разбор. Скрытые со�
  <label><input id="use" type="checkbox" ${d.mode ? "checked" : ""}> Передавать принятые записи модели</label>
  <label><input id="auto" type="checkbox" ${d.auto ? "checked" : ""}> Авторазбор через Main API</label>
  <small>Расходует API. После ответа проверяет смену дня, места и отношений. От 4 сообщений для важных перемен, страховка на 24 или 11 500 знаках. При выключенном автопринятии все записи ждут проверки. При ошибке остановится.</small>
+ <label><input id="economy" type="checkbox" ${d.economy ? "checked" : ""}> Экономный режим</label><small>До 1100 знаков памяти + инструкция. До двух обычных записей на персонажа. Бытовые сцены копятся дольше.</small>
+ <label>Авторазборов в сутки на чат<input type="number" id="limit" inputmode="numeric" min="0" max="999" value="${d.limit || 0}"></label><small>0 — без ограничения. Ручные разборы и токены игры сюда не входят. Остаток очереди сохранится.</small>
  <label><input id="trust" type="checkbox" ${d.trust ? "checked" : ""}> Принимать обычные записи автоматически</label>
 <label><input type="checkbox" id="history" ${d.start ? "" : "checked"}> Разобрать и старую историю при авторазборе</label><label>Бюджет записей в знаках<input id="budget" type="number" min="500" max="8000" value="${d.budget}"></label>
  ${btn("settings", "Сохранить и снять паузу", "hot")}</article>
  <article><h3>Копия записей</h3>${btn("export", "Скачать JSON")}<label>Добавить из JSON как черновики<input type="file" id="file" accept=".json"></label>${btn("import", "Загрузить")}</article>
  <small>Звезда повышает приоритет. Архив и изменённые источники исключены. Скрытие глазиком оставляет уже сохранённые факты. Для исключения из канона удали запись. Повторный разбор доступен через диапазон.</small>`;
   dialog.innerHTML = `<header><div class="vmTitle"><strong>✧ Velvet Memory</strong><span class="vmVersion">v${VERSION}</span></div><button type="button" aria-label="Закрыть" data-act="close">×</button></header><nav aria-label="Разделы памяти">${["Обзор", "Память", "Журнал", "Настройки"].map((x, i) => btn("tab" + i, x, i === tab ? "hot" : "")).join("")}</nav><section id="msg">${esc(busy ? "Идёт обработка…" : notice)}</section><main>${body}</main>`;
-  dialog.querySelectorAll("nav button").forEach((el,i)=>el.setAttribute("aria-pressed",String(i===tab)));
+  dialog
+    .querySelectorAll("nav button")
+    .forEach((el, i) => el.setAttribute("aria-pressed", String(i === tab)));
   if (tab === 1) {
     cards();
+    $("person").onchange = (e) => {
+      person = e.target.value;
+      search = "";
+      $("search").value = "";
+      cards();
+    };
     $("search").oninput = (e) => {
       search = e.target.value;
       cards();
@@ -217,7 +248,11 @@ ${q.length?'<small>Один запрос на разбор. Скрытые со�
   dialog.scrollTop = 0;
 }
 function edit(i) {
-  const x = get().items[i] || { src: [] },
+  const x = get().items[i] || {
+      src: [],
+      people: directory(get().items).find((p) => p.id === person)?.label || "",
+      cat: person ? "Личное" : "Хроника",
+    },
     rr = rows();
   selected = i;
   editing = true;
@@ -225,14 +260,14 @@ function edit(i) {
     `<select id="cat">${options(cats, x.cat)}</select>
  <input id="date" placeholder="Дата в игре" value="${esc(x.date)}"><input id="people" placeholder="Имена через запятую" value="${esc(x.people)}">
  <textarea rows="6" maxlength="800" id="text" placeholder="Что запомнить?">${esc(x.text)}</textarea>
- <label><input type="checkbox" id="pin" ${x.pin ? "checked" : ""}> Закрепить</label>
+ <label>Когда подсказывать модели<select id="pin"><option value="normal">По ситуации</option><option value="scene" ${x.localPin ? "selected" : ""}>★ Только с персонажем</option><option value="always" ${x.pin && !x.localPin ? "selected" : ""}>★ Во всех сценах</option></select></label><small>«Только с персонажем» ждёт хотя бы одно из указанных имён в последней шапке. Звезда повышает приоритет в пределах бюджета.</small>
  ${btn("store", "Сохранить и принять", "hot")}${btn("back", "Назад")}
  ${x.src.map(([j, h]) => `<details><summary>Источник #${j}</summary><p>${rr[j]?.h === h ? esc(rr[j].t) : "Сообщение изменено или удалено"}</p></details>`).join("")}`;
 }
 function snapshot(d) {
   d.prev = structuredClone(d.items);
 }
-async function run(q, reason) {
+async function run(q, reason, automatic = false) {
   if (busy || playing) throw Error("Дождись завершения ответа");
   const d = get(),
     id = chat(),
@@ -248,6 +283,22 @@ async function run(q, reason) {
   busy = true;
   if (dialog.open && !editing) render();
   try {
+    if (automatic) {
+      const date = today(),
+        state = allowance(d, date);
+      if (state.blocked) return;
+      d.meter = { date, count: state.used + 1 };
+      await ctx().saveMetadata();
+      if (
+        get() !== d ||
+        chat() !== id ||
+        playing ||
+        !d.auto ||
+        !valid({ src: ids(part) }, rows()) ||
+        part.some((r) => ctx().chat[r.i]?.is_system)
+      )
+        return;
+    }
     const before = rows();
     const payload = request(d, before, part);
     const params = {
@@ -362,6 +413,7 @@ async function action(a) {
     i = Number(a.match(/\d+$/)?.[0]);
   if (a.startsWith("tab") || a === "review" || a === "back") {
     editing = false;
+    if (a !== "back") person = "";
     tab = a === "review" ? 1 : a === "back" ? 1 : i;
     filter = a === "review" ? "Проверка" : "";
     search = "";
@@ -551,6 +603,11 @@ async function action(a) {
   } else if (a === "settings") {
     d.mode = +$("use").checked;
     d.auto = $("auto").checked;
+    d.economy = $("economy").checked;
+    d.limit = Math.min(
+      999,
+      Math.max(0, Math.floor(Number($("limit").value) || 0)),
+    );
     d.stopped = false;
     d.trust = $("trust").checked;
     d.start = $("history").checked ? 0 : d.start || Math.max(0, rr.length - 12);
@@ -561,6 +618,8 @@ async function action(a) {
     const old = d.items[selected],
       text = $("text").value.trim();
     if (!text) throw Error("Заполни текст");
+    if ($("pin").value === "scene" && !names($("people").value).length)
+      throw Error("Укажи имя для привязки к сцене");
     if (
       old &&
       !valid(old, rr) &&
@@ -573,7 +632,8 @@ async function action(a) {
       people: $("people").value,
       date: $("date").value,
       cat: $("cat").value,
-      pin: $("pin").checked,
+      pin: $("pin").value !== "normal",
+      localPin: $("pin").value === "scene",
       ok: true,
       src: old && valid(old, rr) ? old.src : [],
     };
@@ -610,6 +670,7 @@ async function action(a) {
           date: x.date,
           people: x.people,
           pin: !!x.pin,
+          localPin: !!x.localPin,
           ok: false,
           src: [],
         });
@@ -657,6 +718,7 @@ async function action(a) {
       ].join(", "),
       src: [...new Map([...x.src, ...y.src])],
       pin: x.pin || y.pin,
+      localPin: !!(x.localPin || y.localPin),
       ok: false,
     };
     d.items.splice(j, 1);
@@ -672,13 +734,13 @@ async function action(a) {
   } else if (a === "accept") {
     if (
       !confirm(
-        "Принять обычные черновики всего чата? Спорные останутся на проверке.",
+        "Принять обычные черновики выбранного персонажа или всего чата, если никто не выбран? Спорные останутся на проверке.",
       )
     )
       return;
     snapshot(d);
     d.items.forEach((x) => {
-      if (!x.warning && !x.prior && valid(x, rr)) x.ok = true;
+      if (belongs(x) && !x.warning && !x.prior && valid(x, rr)) x.ok = true;
     });
     await save("Обычные черновики приняты");
   } else if (a.startsWith("yes") || a.startsWith("drop")) {
@@ -741,14 +803,14 @@ function init() {
     timer = setTimeout(() => {
       if (!active() || chat() !== id || busy || playing || dialog.open) return;
       const d = ctx().chatMetadata[K];
-      if (!d?.auto || d.pause) return;
+      if (!d?.auto || d.pause || allowance(d, today()).blocked) return;
       const rr = rows();
       if (!d.auto || d.pause || rr.at(-1)?.hidden || ctx().chat.at(-1)?.is_user)
         return;
       const q = pending(d, rr.slice(d.start || 0)),
-        why = cause(q);
+        why = cause(q, d.economy);
       if (why && q.length && q.at(-1).i === rr.length - 1)
-        run(q, why).catch((e) => {
+        run(q, why, true).catch((e) => {
           d.pause = e.message;
           refresh();
         });

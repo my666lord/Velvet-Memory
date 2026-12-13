@@ -145,3 +145,6 @@
 #vmPanel main :is(p,small,label) {word-break:normal;overflow-wrap:anywhere}
 #vmPanel #list article>div {display:flex;flex-wrap:wrap;gap:4px}
 #vmPanel #list button {flex:1 0 auto}
+#vmPanel .vmPeople {color:#edd2fa;font-weight:600;margin:6px 0 0;padding:4px 0}
+#vmPanel .vmPeople select {background:#382746;border-color:#956ca7;font-weight:500}
+#vmPanel .vmGroup {color:#f3c7e9;margin-top:18px;font-size:16px}
