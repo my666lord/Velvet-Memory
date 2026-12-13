@@ -1,0 +1,111 @@
+.vmLaunch.menu_button {
+  width: 100%;
+  margin: 7px auto;
+  color: #e0bbff;
+}
+#vmPanel {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 540px);
+  max-width: 96vw;
+  max-height: 88dvh;
+  box-sizing: border-box;
+  overflow: auto;
+  background: #1e1728;
+  color: #f6edf9;
+  border: 1px solid #715386;
+  border-radius: 20px;
+  padding: 0 15px 20px;
+  font: 15px/1.45 system-ui;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+  overscroll-behavior: contain;
+}
+#vmPanel::backdrop {
+  background: #100918ab;
+}
+#vmPanel header,
+#vmPanel nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+#vmPanel header {
+  position: sticky;
+  top: 0;
+  background: #1e1728;
+  padding: 10px 0;
+  z-index: 1;
+  font-size: 18px;
+  color: #edc8ff;
+}
+#vmPanel :is(input:not([type="checkbox"]), select, textarea, button) {
+  border: 1px solid #654d76;
+  background: #31243e;
+  color: #f9edff;
+  border-radius: 11px;
+  font: inherit;
+  min-height: 42px;
+  padding: 8px;
+  box-sizing: border-box;
+  margin: 4px 2px;
+}
+#vmPanel :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  font-size: 16px;
+  background: #17121f;
+}
+#vmPanel button {
+  cursor: pointer;
+}
+#vmPanel nav button {
+  padding: 4px;
+  flex: auto;
+  font-size: clamp(11px, 3vw, 14px);
+  margin: 0;
+}
+#vmPanel .hot {
+  background: #dfb7fa;
+  color: #281436;
+  font-weight: 600;
+}
+#vmPanel article {
+  background: #2a2035;
+  border-radius: 15px;
+  margin: 12px 0;
+  padding: 13px;
+}
+#vmPanel :is(small, label, summary) {
+  display: block;
+  color: #d4bddf;
+  margin: 8px 0;
+}
+#vmPanel label,
+#vmPanel summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+#vmPanel input[type="checkbox"] {
+  accent-color: #e4a6ff;
+  width: 19px;
+  height: 19px;
+  vertical-align: middle;
+}
+#vmPanel p {
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+#vmPanel h3 {
+  margin: 4px 0;
+  font-size: 17px;
+}
+#vmPanel :is(b, section) {
+  color: #ffb6d6;
+  font-size: 14px;
+}
+#vmPanel section:not(:empty) {
+  padding: 10px 0;
+}
