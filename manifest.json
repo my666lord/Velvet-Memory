@@ -1,0 +1,10 @@
+{
+  "display_name": "Velvet Memory · Память",
+  "loading_order": 55,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Velvet",
+  "version": "0.2.0"
+}
